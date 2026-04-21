@@ -44,6 +44,7 @@ const state = {
   orionRoute: [],
   orionMiles: 0,
   eventMessage: "Roads clear. Add traffic or a closure for a new challenge.",
+  eventsOpen: false,
   trafficStep: 0,
   closureStep: 0,
   stars: 0,
@@ -51,9 +52,7 @@ const state = {
 };
 
 const buttons = [
-  { id: "traffic", label: "Traffic", x: 690, y: 482, w: 112, h: 38 },
-  { id: "closure", label: "Closure", x: 814, y: 482, w: 74, h: 38 },
-  { id: "clear", label: "Clear", x: 900, y: 482, w: 54, h: 38 },
+  { id: "events", label: "Road Events", x: 690, y: 482, w: 264, h: 38 },
   { id: "orion", label: "Ask Helper", x: 690, y: 536, w: 112, h: 44 },
   { id: "drive", label: "Drive", x: 814, y: 536, w: 74, h: 44 },
   { id: "reset", label: "Reset", x: 900, y: 536, w: 54, h: 44 },
@@ -216,6 +215,24 @@ function eventSummary() {
     return (event.status === "traffic" ? "Traffic: " : "Closed: ") + event.name;
   }
   return "Traffic and closure active";
+}
+
+function eventsMenuRect() {
+  return { x: 690, y: 360, w: 264, h: 112 };
+}
+
+function eventsMenuButtons() {
+  const panel = eventsMenuRect();
+  const pad = 10;
+  const btnH = 32;
+  const btnW = Math.floor((panel.w - pad * 2 - 12) / 3);
+  const x0 = panel.x + pad;
+  const y0 = panel.y + 58;
+  return [
+    { id: "traffic", label: "Traffic", x: x0, y: y0, w: btnW, h: btnH },
+    { id: "closure", label: "Closure", x: x0 + btnW + 6, y: y0, w: btnW, h: btnH },
+    { id: "clear", label: "Clear", x: x0 + (btnW + 6) * 2, y: y0, w: btnW, h: btnH },
+  ];
 }
 
 function canReachAllStopsWithClosure(closedRoadId) {
@@ -526,12 +543,15 @@ function drawPanel() {
 
 function drawButtons() {
   for (const button of buttons) {
-    ctx.fillStyle = button.id === "orion" ? "#0f7c6f" : "#f4bf36";
+    const isPrimary = button.id === "orion";
+    const isOpen = button.id === "events" && state.eventsOpen;
+    ctx.fillStyle = isPrimary ? "#0f7c6f" : "#f4bf36";
+    if (isOpen) ctx.fillStyle = "#ffcf42";
     ctx.fillRect(button.x, button.y, button.w, button.h);
     ctx.strokeStyle = "#1d252c";
     ctx.lineWidth = 3;
     ctx.strokeRect(button.x, button.y, button.w, button.h);
-    ctx.fillStyle = button.id === "orion" ? "#ffffff" : "#1d252c";
+    ctx.fillStyle = isPrimary ? "#ffffff" : "#1d252c";
     ctx.font = "bold 15px Arial";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -553,7 +573,38 @@ function render() {
 
   drawPanel();
   drawLegend();
+  if (state.eventsOpen) drawEventsMenu();
   drawButtons();
+}
+
+function drawEventsMenu() {
+  const panel = eventsMenuRect();
+  ctx.fillStyle = "#fffef7";
+  ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
+  ctx.strokeStyle = "#1d252c";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(panel.x, panel.y, panel.w, panel.h);
+
+  ctx.fillStyle = "#1d252c";
+  ctx.font = "bold 14px Arial";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText("Road Events (optional)", panel.x + 12, panel.y + 10);
+  ctx.font = "12px Arial";
+  ctx.fillText("Try a challenge, then Ask Helper to compare routes.", panel.x + 12, panel.y + 30);
+
+  for (const button of eventsMenuButtons()) {
+    ctx.fillStyle = "#f4bf36";
+    ctx.fillRect(button.x, button.y, button.w, button.h);
+    ctx.strokeStyle = "#1d252c";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(button.x, button.y, button.w, button.h);
+    ctx.fillStyle = "#1d252c";
+    ctx.font = "bold 13px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(button.label, button.x + button.w / 2, button.y + button.h / 2);
+  }
 }
 
 function drawLegend() {
@@ -628,17 +679,41 @@ function clickButton(point) {
     point.x >= button.x && point.x <= button.x + button.w && point.y >= button.y && point.y <= button.y + button.h
   );
   if (!hit) return false;
-  if (state.mode !== "planning" && ["traffic", "closure", "clear"].includes(hit.id)) {
-    state.message = "Road events can change before driving starts.";
+  if (hit.id === "events") {
+    if (state.mode !== "planning") {
+      state.message = "Road events can change before driving starts.";
+      render();
+      return true;
+    }
+    state.eventsOpen = !state.eventsOpen;
+    state.message = state.eventsOpen
+      ? "Pick a road event, then Ask Helper to see how routing changes."
+      : "Keep planning your route.";
     render();
     return true;
   }
-  if (hit.id === "traffic") addTrafficEvent();
-  if (hit.id === "closure") addClosureEvent();
-  if (hit.id === "clear") clearEvents();
   if (hit.id === "orion") showOrion();
   if (hit.id === "drive") startDrive();
   if (hit.id === "reset") resetGame();
+  render();
+  return true;
+}
+
+function clickEventsMenu(point) {
+  if (!state.eventsOpen) return false;
+  const panel = eventsMenuRect();
+  const inside = point.x >= panel.x && point.x <= panel.x + panel.w && point.y >= panel.y && point.y <= panel.y + panel.h;
+  if (!inside) return false;
+  if (state.mode !== "planning") return true;
+
+  const hit = eventsMenuButtons().find((button) =>
+    point.x >= button.x && point.x <= button.x + button.w && point.y >= button.y && point.y <= button.y + button.h
+  );
+  if (!hit) return true;
+  if (hit.id === "traffic") addTrafficEvent();
+  if (hit.id === "closure") addClosureEvent();
+  if (hit.id === "clear") clearEvents();
+  state.eventsOpen = false;
   render();
   return true;
 }
@@ -728,14 +803,22 @@ function frame() {
 
 canvas.addEventListener("click", (evt) => {
   const point = canvasPoint(evt);
+  if (clickEventsMenu(point)) return;
   if (clickButton(point)) return;
-  clickStop(point);
+  const closedMenu = state.eventsOpen;
+  if (closedMenu) state.eventsOpen = false;
+  const hitStop = clickStop(point);
+  if (!hitStop && closedMenu) render();
 });
 
 window.addEventListener("keydown", (evt) => {
   if (evt.key.toLowerCase() === "f") {
     if (!document.fullscreenElement) canvas.requestFullscreen().catch(() => {});
     else document.exitFullscreen().catch(() => {});
+  }
+  if (evt.key.toLowerCase() === "e" && state.mode === "planning") {
+    state.eventsOpen = !state.eventsOpen;
+    render();
   }
 });
 
@@ -754,6 +837,7 @@ window.render_game_to_text = () => {
     orionRoute: (state.orionRoute.length ? state.orionRoute : computeOrionRoute()).map((id) => getStop(id).name),
     orionMiles: Number((state.orionMiles || routeMiles(computeOrionRoute())).toFixed(2)),
     roadEvents: activeEvents(),
+    eventsOpen: state.eventsOpen,
     truck: { x: Number(state.truck.x.toFixed(1)), y: Number(state.truck.y.toFixed(1)), segment: state.truck.segment },
     stars: state.stars,
     message: state.message,
